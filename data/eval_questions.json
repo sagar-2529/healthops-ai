@@ -1,0 +1,17 @@
+[
+  {
+    "question": "What does the policy say about claim resubmission?",
+    "expected_intent": "document",
+    "expected_answer_terms": ["resubmit", "rejection"]
+  },
+  {
+    "question": "What percentage of claims were rejected?",
+    "expected_intent": "data",
+    "expected_sql_terms": ["lower(status)", "rejected"]
+  },
+  {
+    "question": "What is a vector database?",
+    "expected_intent": "general",
+    "expected_answer_terms": ["vector"]
+  }
+]

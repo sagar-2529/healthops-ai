@@ -1,0 +1,27 @@
+services:
+  api:
+    build: .
+    command: uvicorn app.api:app --host 0.0.0.0 --port 8000
+    env_file: .env
+    environment:
+      AUDIT_DB_PATH: /app/audit/audit.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - healthops-audit:/app/audit
+    restart: unless-stopped
+
+  web:
+    build: .
+    command: streamlit run app/streamlit_app.py --server.address=0.0.0.0 --server.port=8501
+    env_file: .env
+    environment:
+      AUDIT_DB_PATH: /app/audit/audit.db
+    ports:
+      - "8501:8501"
+    volumes:
+      - healthops-audit:/app/audit
+    restart: unless-stopped
+
+volumes:
+  healthops-audit:

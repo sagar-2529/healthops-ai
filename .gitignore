@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Chroma / vector stores
+chroma_db/
+chroma_data/
+vector_store/
+
+# Logs
+*.log
+logs/
+
+# Temporary/generated files
+tmp/
+temp/
+*.tmp
+
+# Python tooling
+.coverage
+htmlcov/
