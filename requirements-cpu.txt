@@ -1,0 +1,4 @@
+# CPU-only PyTorch wheels keep the deployment image small enough for a modest VPS.
+--index-url https://download.pytorch.org/whl/cpu
+torch>=2.2,<3.0
+torchvision>=0.17,<1.0

@@ -9,9 +9,6 @@ langchain-text-splitters>=1.0,<2.0
 langgraph>=1.0,<2.0
 chromadb>=1.0,<2.0
 sentence-transformers>=3.0,<6.0
-# Explicit runtime dependencies for the embedding stack used by sentence-transformers.
-torch>=2.2,<3.0
-torchvision>=0.17,<1.0
 pypdf>=5.0,<7.0
 pydantic>=2.0,<3.0
 python-dotenv>=1.0,<2.0
