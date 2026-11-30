@@ -1,7 +1,10 @@
 .git
 .venv
-__pycache__
-*.pyc
+__pycache__/
+*.py[cod]
 .env
+
+# Generated runtime data is rebuilt in the Docker image.
 data/audit.db
-tests
+data/healthops.db
+data/chroma/
