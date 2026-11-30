@@ -2,6 +2,10 @@
 
 Agentic AI assistant for healthcare operations knowledge and synthetic claims analytics.
 
+## Live demo
+
+[Open HealthOps AI](http://13.210.133.59)
+
 ## What it demonstrates
 
 - LangChain-based LLM integration
