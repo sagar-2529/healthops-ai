@@ -24,6 +24,8 @@ class AgentState(TypedDict, total=False):
     requires_approval: bool
     error: str
     actor: str
+    company_id: str
+    document_ids: list[str]
 
 def route_node(state: AgentState):
     try:
@@ -43,10 +45,19 @@ Prefer document for policy/document questions and data for claims/statistics que
         return {"intent": intent, "route_reason": f"Fallback routing: {reason}"}
 
 def document_node(state: AgentState):
-    docs = retrieve(state["user_query"], k=4)
+    docs = retrieve(
+        state["user_query"],
+        k=4,
+        company_id=state.get("company_id"),
+        document_ids=state.get("document_ids"),
+    )
     if not docs:
+        if state.get("document_ids") == []:
+            message = "No documents are selected for the active company workspace. Select at least one PDF and try again."
+        else:
+            message = "I could not find sufficiently relevant information in the selected company documents."
         return {
-            "answer": "I could not find sufficiently relevant information in the uploaded documents.",
+            "answer": message,
             "tool_used": "rag",
             "citations": [],
         }
@@ -145,12 +156,24 @@ def build_graph():
 
 GRAPH = build_graph()
 
-def run_query(query: str, actor: str = "streamlit"):
+def run_query(
+    query: str,
+    actor: str = "streamlit",
+    company_id: str | None = None,
+    document_ids: list[str] | None = None,
+):
     """Run routing and preparation only. SQL execution is always a separate action."""
     try:
         started = time.perf_counter()
-        result = GRAPH.invoke({"user_query": query, "actor": actor})
-        record_event(actor, "query_processed", query=query, intent=result.get("intent"), tool_used=result.get("tool_used"), error=result.get("error"), latency_ms=round((time.perf_counter() - started) * 1000, 2))
+        result = GRAPH.invoke(
+            {
+                "user_query": query,
+                "actor": actor,
+                "company_id": company_id,
+                "document_ids": document_ids,
+            }
+        )
+        record_event(actor, "query_processed", query=query, intent=result.get("intent"), tool_used=result.get("tool_used"), error=result.get("error"), company_id=company_id, document_count=len(document_ids or []), latency_ms=round((time.perf_counter() - started) * 1000, 2))
         return result
     except Exception:
         record_event(actor, "query_failed", query=query)

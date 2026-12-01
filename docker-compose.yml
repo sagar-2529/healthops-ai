@@ -9,6 +9,7 @@ services:
       - "8000:8000"
     volumes:
       - healthops-audit:/app/audit
+      - healthops-data:/app/data
     restart: unless-stopped
 
   web:
@@ -21,7 +22,9 @@ services:
       - "8501:8501"
     volumes:
       - healthops-audit:/app/audit
+      - healthops-data:/app/data
     restart: unless-stopped
 
 volumes:
   healthops-audit:
+  healthops-data:

@@ -13,7 +13,7 @@ from app.auth import AUTH_ENABLED, principal_from_api_key
 from app.config import DOCS_DIR
 from app.graph import run_query, sql_execute_node
 from app.guardrails import validate_input
-from app.rag import ingest_documents
+from app.rag import document_catalog, ingest_documents, normalize_company_id
 
 
 st.set_page_config(page_title="HealthOps AI", page_icon="🏥", layout="wide")
@@ -24,6 +24,17 @@ def initialize_state() -> None:
     st.session_state.setdefault("pending_query", "")
     st.session_state.setdefault("messages", [])
     st.session_state.setdefault("workspace", "Assistant")
+
+
+def company_label(company_id: str) -> str:
+    return "Shared library" if company_id == "shared" else company_id.replace("-", " ").title()
+
+
+def clear_assistant_context() -> None:
+    """Do not leave an old company's conversation or SQL approval on screen."""
+    st.session_state.messages = []
+    st.session_state.pending = None
+    st.session_state.pending_query = ""
 
 
 def add_message(role: str, content: str, citations: list[str] | None = None, tool: str | None = None) -> None:
@@ -42,9 +53,17 @@ def render_answer(content: str, citations: list[str] | None = None, tool: str | 
         st.caption(f"Tool: {tool}")
 
 
-def render_assistant(principal) -> None:
+def render_assistant(principal, document_scope: dict[str, object]) -> None:
     st.header("Operations assistant", divider="gray")
-    st.caption("Ask about uploaded policies or synthetic claims analytics.")
+    active_company = document_scope.get("company_id")
+    selected_documents = document_scope.get("document_ids", [])
+    if active_company:
+        st.caption(
+            f"Policy scope: {company_label(str(active_company))} · "
+            f"{len(selected_documents)} selected document(s)"
+        )
+    else:
+        st.caption("Ask about uploaded policies or synthetic claims analytics.")
 
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
@@ -67,7 +86,12 @@ def render_assistant(principal) -> None:
 
     with st.chat_message("assistant"):
         with st.status("Routing your request", expanded=False) as status:
-            result = run_query(clean, actor=principal.username)
+            result = run_query(
+                clean,
+                actor=principal.username,
+                company_id=str(active_company) if active_company else None,
+                document_ids=list(selected_documents),
+            )
             status.update(label="Request processed", state="complete")
 
         if result.get("requires_approval"):
@@ -196,6 +220,11 @@ def render_documents(principal) -> None:
 
     with st.form("document_upload"):
         uploaded_file = st.file_uploader("Policy PDF", type=["pdf"])
+        company_name = st.text_input(
+            "Company workspace",
+            placeholder="For example, Acme Health",
+            help="PDFs in different company workspaces are never mixed during RAG retrieval.",
+        )
         replace_existing = st.checkbox("Replace a document with the same filename")
         submitted = st.form_submit_button("Upload and build index", icon=":material/upload_file:", width="stretch")
 
@@ -204,28 +233,45 @@ def render_documents(principal) -> None:
             st.error("Select a PDF before starting ingestion.")
         else:
             filename = Path(uploaded_file.name).name
-            target = DOCS_DIR / filename
             contents = uploaded_file.getvalue()
-            if b"%PDF-" not in contents[:1024]:
+            if not company_name.strip():
+                st.error("Enter the company workspace for this PDF.")
+            elif b"%PDF-" not in contents[:1024]:
                 st.error("The uploaded file is not a valid PDF.")
-            elif target.exists() and not replace_existing:
-                st.error("A document with this filename already exists. Enable replacement to overwrite it.")
             else:
                 try:
+                    company_id = normalize_company_id(company_name)
+                    target = DOCS_DIR / company_id / filename
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if target.exists() and not replace_existing:
+                        st.error("A document with this filename already exists in this company workspace. Enable replacement to overwrite it.")
+                        return
                     target.write_bytes(contents)
                     with st.spinner("Chunking the PDF and updating the retrieval index..."):
                         chunk_count = ingest_documents()
-                    record_event(principal.username, "document_ingested", document=filename, indexed_chunks=chunk_count)
-                    st.success(f"Indexed {filename}. The RAG collection now contains {chunk_count} refreshed chunks.")
+                    record_event(
+                        principal.username,
+                        "document_ingested",
+                        company_id=company_id,
+                        document=filename,
+                        indexed_chunks=chunk_count,
+                    )
+                    st.success(f"Indexed {filename} for {company_label(company_id)}. The RAG collection now contains {chunk_count} refreshed chunks.")
                 except Exception as exc:
                     record_event(principal.username, "document_ingestion_failed", document=filename)
                     st.error(f"The PDF could not be indexed: {exc}")
 
-    indexed_documents = [{"document": pdf.name, "size_kb": round(pdf.stat().st_size / 1024, 1)} for pdf in sorted(DOCS_DIR.glob("*.pdf"))]
+    indexed_documents = document_catalog()
     with st.container(border=True):
         st.subheader("Available source documents")
         if indexed_documents:
-            st.dataframe(pd.DataFrame(indexed_documents), hide_index=True, alt="Policy documents currently available for RAG ingestion")
+            document_frame = pd.DataFrame(indexed_documents)
+            document_frame["company"] = document_frame["company_id"].map(company_label)
+            st.dataframe(
+                document_frame[["company", "source", "size_kb"]],
+                hide_index=True,
+                alt="Policy documents grouped by company workspace",
+            )
         else:
             st.info("No PDF documents are available yet.")
 
@@ -294,6 +340,52 @@ with st.sidebar:
     selected_workspace = st.segmented_control("Workspace", workspace_options, default=st.session_state.workspace, key="workspace_selector")
     st.session_state.workspace = selected_workspace or "Assistant"
     st.divider()
+    st.subheader("Document scope")
+    catalog = document_catalog()
+    company_options = sorted({str(item["company_id"]) for item in catalog})
+    document_scope: dict[str, object] = {"company_id": None, "document_ids": []}
+    if company_options:
+        previous_company = st.session_state.get("company_scope")
+        if previous_company not in company_options:
+            st.session_state.pop("company_scope", None)
+        selected_company = st.selectbox(
+            "Active company",
+            company_options,
+            format_func=company_label,
+            key="company_scope",
+            on_change=clear_assistant_context,
+        )
+        available_documents = [
+            item for item in catalog if item["company_id"] == selected_company
+        ]
+        document_names = {
+            str(item["document_id"]): str(item["source"])
+            for item in available_documents
+        }
+        selected_document_ids = st.multiselect(
+            "PDFs to search",
+            options=list(document_names),
+            default=list(document_names),
+            format_func=lambda document_id: document_names[document_id],
+            key=f"company_documents_{selected_company}",
+            on_change=clear_assistant_context,
+            help="Only the selected PDFs are searched for policy and document questions.",
+        )
+        # Revalidate widget data before it becomes a retrieval filter.
+        valid_document_ids = set(document_names)
+        selected_document_ids = [
+            document_id
+            for document_id in selected_document_ids
+            if document_id in valid_document_ids
+        ]
+        document_scope = {
+            "company_id": selected_company,
+            "document_ids": selected_document_ids,
+        }
+        st.caption(f"{len(selected_document_ids)} of {len(document_names)} PDFs selected")
+    else:
+        st.info("Upload a company PDF to create a document workspace.")
+    st.divider()
     st.subheader("Capabilities")
     st.write("• Policy RAG over PDFs")
     st.write("• Read-only claims analytics")
@@ -305,7 +397,7 @@ with st.sidebar:
 
 workspace = st.session_state.workspace
 if workspace == "Assistant":
-    render_assistant(principal)
+    render_assistant(principal, document_scope)
     render_streamlit_approval(principal)
 elif workspace == "Analytics":
     render_analytics()

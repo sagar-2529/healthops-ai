@@ -30,6 +30,8 @@ async def request_metrics(request: Request, call_next):
 class QueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(min_length=1, max_length=4_000)
+    company_id: str | None = Field(default=None, min_length=1, max_length=100)
+    document_ids: list[str] = Field(default_factory=list, max_length=100)
 
 
 class ApprovalRequest(BaseModel):
@@ -46,7 +48,15 @@ def query(request: QueryRequest, principal: Principal = Depends(require_roles("v
     if not allowed:
         raise HTTPException(status_code=400, detail=clean)
 
-    result = run_query(clean, actor=principal.username)
+    if request.document_ids and not request.company_id:
+        raise HTTPException(status_code=400, detail="A company workspace is required when selecting documents.")
+
+    result = run_query(
+        clean,
+        actor=principal.username,
+        company_id=request.company_id,
+        document_ids=request.document_ids or None,
+    )
     payload = {
         "query": clean,
         "pii_detected": pii,
