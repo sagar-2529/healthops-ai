@@ -60,7 +60,9 @@ def query(request: QueryRequest, principal: Principal = Depends(require_roles("v
         "error": result.get("error"),
     }
     if result.get("requires_approval") and result.get("sql_query"):
-        payload["approval_id"] = create_approval(clean, result["sql_query"])
+        payload["approval_id"] = create_approval(
+            clean, result["sql_query"], actor=principal.username
+        )
         record_event(principal.username, "sql_prepared", query=clean, sql_query=result["sql_query"], approval_id=payload["approval_id"])
     return payload
 

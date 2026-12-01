@@ -39,3 +39,54 @@ def record_event(actor: str, event_type: str, **payload: Any) -> None:
         conn.commit()
     finally:
         conn.close()
+
+
+def list_events(limit: int = 100) -> list[dict[str, Any]]:
+    """Return the newest audit events for an authorized governance view."""
+    safe_limit = max(1, min(int(limit), 500))
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            """SELECT id, occurred_at, actor, event_type, payload
+            FROM audit_events
+            ORDER BY id DESC
+            LIMIT ?""",
+            (safe_limit,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    events: list[dict[str, Any]] = []
+    for event_id, occurred_at, actor, event_type, payload in rows:
+        try:
+            decoded_payload = json.loads(payload)
+        except json.JSONDecodeError:
+            decoded_payload = {"unavailable": True}
+        events.append(
+            {
+                "id": event_id,
+                "occurred_at": occurred_at,
+                "actor": actor,
+                "event_type": event_type,
+                "payload": decoded_payload,
+            }
+        )
+    return events
+
+
+def event_type_counts() -> list[dict[str, Any]]:
+    """Return compact event counts for the audit dashboard."""
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            """SELECT event_type, COUNT(*) AS event_count
+            FROM audit_events
+            GROUP BY event_type
+            ORDER BY event_count DESC, event_type ASC"""
+        ).fetchall()
+        return [
+            {"event_type": event_type, "event_count": event_count}
+            for event_type, event_count in rows
+        ]
+    finally:
+        conn.close()
